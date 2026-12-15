@@ -1,0 +1,31 @@
+[project]
+name = "thinking-compass"
+version = "0.1.0"
+description = "A benchmark and decision aid for TabPFN-4 Thinking mode"
+requires-python = ">=3.11"
+dependencies = [
+  "matplotlib>=3.9",
+  "numpy>=1.26",
+  "pandas>=2.2",
+  "scikit-learn>=1.5",
+  "tabpfn-client>=0.11.6",
+]
+
+[dependency-groups]
+dev = [
+  "edge-tts>=7.2",
+  "pillow>=11",
+  "pytest>=8",
+  "ruff>=0.14",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/thinking_compass"]
+
+[tool.ruff]
+line-length = 100
+src = ["src"]

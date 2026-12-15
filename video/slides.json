@@ -1,0 +1,80 @@
+{
+  "slides": [
+    {
+      "title": "When should TabPFN-4 think?",
+      "bullets": [
+        "Thinking can search for a better fit.",
+        "But it adds substantial latency and token cost.",
+        "This benchmark asks where that tradeoff is actually worth it."
+      ],
+      "narration": "TabPFN four Thinking can spend extra time searching for a better fit. The practical question is not whether it can help in principle. It is where the extra latency and token cost are repaid in held-out quality. That is what this benchmark measures.",
+      "footer": "Door 8 — TabPFN-4 Thinking"
+    },
+    {
+      "title": "Benchmark setup",
+      "bullets": [
+        "Covertype: 120,000 rows, 54 numeric columns, seven imbalanced classes.",
+        "Adult: 30,000 rows, 14 mixed-type columns, binary income classification.",
+        "Same train/test split and seed for Thinking on and off.",
+        "Metric: balanced accuracy; cost measured through the API."
+      ],
+      "narration": "I compared identical splits with Thinking off and medium Thinking on. Covertype is large, numeric, multiclass, and highly imbalanced. Adult is smaller, binary, and mixed type. Balanced accuracy is the comparison metric because class prevalence otherwise hides minority-class behavior.",
+      "footer": "tabpfn-client, v4_default, CPU-only runner"
+    },
+    {
+      "title": "Covertype: Thinking helped",
+      "bullets": [
+        "off: 0.93613 balanced accuracy, 11.8 seconds, 46k tokens",
+        "medium: 0.94232 balanced accuracy, 1,252 seconds, 1.08M tokens",
+        "gain: +0.0062 balanced accuracy"
+      ],
+      "image": "/home/ubuntu/repos/tabpfn-thinking-compass/docs/assets/pareto_covertype.png",
+      "narration": "Covertype is the positive case. Balanced accuracy improved by six thousandths, mostly visible in minority-class performance. But the cost was large: twenty minutes instead of twelve seconds, and more than one million measured tokens instead of forty six thousand.",
+      "footer": "Large multiclass imbalance is the best case found"
+    },
+    {
+      "title": "Adult: Thinking did not help",
+      "bullets": [
+        "off: 0.80165 balanced accuracy, 7.2 seconds, 13k tokens",
+        "medium: 0.79976 balanced accuracy, 433 seconds, 625k tokens",
+        "delta: −0.0019 balanced accuracy"
+      ],
+      "image": "/home/ubuntu/repos/tabpfn-thinking-compass/docs/assets/pareto_adult.png",
+      "narration": "Adult is the important negative. Accuracy rose by only a tiny amount, while balanced accuracy actually fell. Meanwhile runtime rose from seven seconds to more than seven minutes and measured cost rose to six hundred twenty five thousand tokens. More search did not mean better generalization.",
+      "footer": "Honest negative: binary mixed-type data did not repay the cost"
+    },
+    {
+      "title": "The cost-quality frontier",
+      "bullets": [
+        "Covertype quality rose, but the point moved far up the cost axis.",
+        "Adult moved backward in quality and forward in cost.",
+        "Thinking is therefore not a safe default upgrade."
+      ],
+      "image": "/home/ubuntu/repos/tabpfn-thinking-compass/docs/assets/thinking_lift.png",
+      "narration": "Put together, the frontier is simple. There is one small positive and one clear negative. The positive case has many rows, multiple classes, and severe imbalance. The negative case is ordinary binary classification where the default TabPFN fit is already strong.",
+      "footer": "Quality gain measured against the same dataset without Thinking"
+    },
+    {
+      "title": "Rule of thumb",
+      "bullets": [
+        "Consider Thinking for large multiclass or strongly imbalanced classification.",
+        "Keep it off for small tables and ordinary binary classification.",
+        "For regression, validate locally before paying for a large fit.",
+        "Use dataset metadata first; confirm with one held-out trial."
+      ],
+      "narration": "The rule I would use is conservative. Consider Thinking only for large multiclass or strongly imbalanced classification. Keep it off for small tables and ordinary binary classification. For regression, do not assume a benefit; run a small held-out trial first. The repository includes a metadata-based recommender that implements this rule.",
+      "footer": "Conservative by design"
+    },
+    {
+      "title": "Reproduce it",
+      "bullets": [
+        "uv sync",
+        "uv run python scripts/run_benchmark.py --datasets covertype adult --modes off medium",
+        "uv run python scripts/summarize_results.py",
+        "uv run python scripts/recommend.py data.csv --target outcome --task classification"
+      ],
+      "narration": "The raw JSONL results, summary tables, plots, benchmark script, and recommender are all in the repository. The writeup also reports what was not tested, including regression Thinking, rather than hiding that gap. Thanks for watching.",
+      "footer": "github.com/himanshu748/tabpfn-thinking-compass"
+    }
+  ]
+}
