@@ -2,7 +2,7 @@
 
 A small benchmark and decision rule for a practical question: when is TabPFN-4 Thinking worth its extra latency and token cost?
 
-**Video:** _link added after upload_
+**Video:** [When should TabPFN-4 think?](https://youtu.be/NM31QRHdWLg)
 
 ## Short answer
 
