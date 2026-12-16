@@ -2,5 +2,7 @@ dataset,mode,metric,lift,seconds
 adult,off,balanced_accuracy,0.0,7.245190677998835
 adult,medium,balanced_accuracy,-0.0018954608890531244,433.382967777
 california-housing,off,rmse,0.0,5.209703538000213
+california-housing,mini,rmse,0.0012375320586348049,209.66657970599954
+california-housing,micro,rmse,0.0012375320586348049,203.373093609
 covertype,off,balanced_accuracy,0.0,11.844562045000202
 covertype,medium,balanced_accuracy,0.0061928222955318635,1252.2646120090003
