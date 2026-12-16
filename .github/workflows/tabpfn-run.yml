@@ -1,12 +1,21 @@
-# Spends TabPFN tokens. Runs only when .github/run-request.json changes on main,
-# or by hand. mode "estimate" asks the server for quotes (no quota used);
-# mode "run" runs the benchmark with a per-run token cap. Every run appends
-# usage readings before and after to results/usage_log.jsonl and commits the
-# new result rows back. Existing result files are only ever appended to.
+# Spends TabPFN tokens. Starts when .github/run-request.json changes on main,
+# by hand, or on the hourly schedule while a request with "until_done" is still
+# pending. A budget guard runs first: if the request's cap does not fit the
+# remaining daily and monthly tokens, the job stops quietly and the next hourly
+# check tries again (so a run waits for the daily reset instead of failing).
+# A request can also wait for another repo's result ("after_url" must contain
+# "after_match"), which keeps the higher-priority taxi run first.
+# mode "estimate" asks the server for quotes (no quota used); mode "run" runs
+# the benchmark with a per-run token cap. A scheduled request stops after one
+# attempt for that dataset/mode, ok or failed, so a failure is never retried
+# blindly. Usage before and after is appended to results/usage_log.jsonl and
+# new result rows are committed back. Existing result files are only appended to.
 name: tabpfn-run
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "35 * * * *"
   push:
     branches: [main]
     paths: [".github/run-request.json"]
@@ -26,8 +35,6 @@ jobs:
       TABPFN_TOKEN: ${{ secrets.TABPFN_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - run: uv sync
       - name: Read request
         run: |
           {
@@ -37,33 +44,70 @@ jobs:
             echo "REQ_MODES=$(jq -r .modes .github/run-request.json)"
             echo "REQ_TIMEOUT=$(jq -r .thinking_timeout_s .github/run-request.json)"
             echo "REQ_CAP=$(jq -r .max_estimated_tokens .github/run-request.json)"
+            echo "REQ_UNTIL_DATASET=$(jq -r '.until_done.dataset // empty' .github/run-request.json)"
+            echo "REQ_UNTIL_MODE=$(jq -r '.until_done.mode // empty' .github/run-request.json)"
+            echo "REQ_AFTER_URL=$(jq -r '.after_url // empty' .github/run-request.json)"
+            echo "REQ_AFTER_MATCH=$(jq -r '.after_match // empty' .github/run-request.json)"
           } >> "$GITHUB_ENV"
+      - name: Decide whether there is work
+        run: |
+          pending=true
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -z "$REQ_UNTIL_DATASET" ]; then pending=false; fi
+          if [ -n "$REQ_UNTIL_DATASET" ] && \
+             jq -e --arg d "$REQ_UNTIL_DATASET" --arg m "$REQ_UNTIL_MODE" \
+               'select(.dataset==$d and .mode==$m and .seed==0 and (.task != null or .status=="failed"))' \
+               results/benchmark.jsonl > /dev/null; then
+            # any newer attempt counts; older rows for the same mode would also match,
+            # so a request must name a mode that has no rows yet
+            pending=false
+          fi
+          if [ "$pending" = true ] && [ -n "$REQ_AFTER_URL" ]; then
+            if ! curl -fsSL "$REQ_AFTER_URL" | grep -q -- "$REQ_AFTER_MATCH"; then
+              echo "waiting for $REQ_AFTER_URL to contain $REQ_AFTER_MATCH"
+              pending=false
+            fi
+          fi
+          echo "PENDING=$pending" >> "$GITHUB_ENV"
+          echo "pending=$pending"
+      - uses: astral-sh/setup-uv@v5
+        if: env.PENDING == 'true'
+      - run: uv sync
+        if: env.PENDING == 'true'
+      - name: Budget guard
+        if: env.PENDING == 'true'
+        run: |
+          if [ "$REQ_MODE" = "run" ]; then
+            uv run python scripts/ci_budget.py guard --cap "$REQ_CAP" --soft
+          else
+            echo "BUDGET_OK=true" >> "$GITHUB_ENV"
+          fi
       - name: Usage before
+        if: env.PENDING == 'true' && env.BUDGET_OK == 'true'
         run: uv run python scripts/ci_budget.py usage --request "$REQ_ID" --phase before --out results/usage_log.jsonl
       - name: Estimate only
-        if: env.REQ_MODE == 'estimate'
+        if: env.PENDING == 'true' && env.BUDGET_OK == 'true' && env.REQ_MODE == 'estimate'
         run: |
           uv run python scripts/run_benchmark.py --datasets $REQ_DATASETS --modes $REQ_MODES \
             --estimate-only \
             | uv run python scripts/ci_budget.py capture --request "$REQ_ID" --out results/cost_estimates.jsonl
-      - name: Budget guard
-        if: env.REQ_MODE == 'run'
-        run: uv run python scripts/ci_budget.py guard --cap "$REQ_CAP"
       - name: Run benchmark
-        if: env.REQ_MODE == 'run'
+        if: env.PENDING == 'true' && env.BUDGET_OK == 'true' && env.REQ_MODE == 'run'
         run: |
           uv run python scripts/run_benchmark.py --datasets $REQ_DATASETS --modes $REQ_MODES \
             --thinking-timeout-s "$REQ_TIMEOUT" \
             --max-estimated-tokens "$REQ_CAP"
+      - name: Summarize
+        if: env.PENDING == 'true' && env.BUDGET_OK == 'true' && env.REQ_MODE == 'run'
+        run: uv run python scripts/summarize_results.py
       - name: Usage after
-        if: always()
+        if: always() && env.PENDING == 'true' && env.BUDGET_OK == 'true'
         run: uv run python scripts/ci_budget.py usage --request "$REQ_ID" --phase after --out results/usage_log.jsonl
       - name: Commit results
-        if: always()
+        if: always() && env.PENDING == 'true' && env.BUDGET_OK == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add results/
+          git add results/ docs/assets/
           git diff --cached --quiet && exit 0
           git commit -m "Record TabPFN CI request $REQ_ID"
           git pull --rebase origin main
