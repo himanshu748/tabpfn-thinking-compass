@@ -46,6 +46,9 @@ jobs:
           uv run python scripts/run_benchmark.py --datasets $REQ_DATASETS --modes $REQ_MODES \
             --estimate-only \
             | uv run python scripts/ci_budget.py capture --request "$REQ_ID" --out results/cost_estimates.jsonl
+      - name: Budget guard
+        if: env.REQ_MODE == 'run'
+        run: uv run python scripts/ci_budget.py guard --cap "$REQ_CAP"
       - name: Run benchmark
         if: env.REQ_MODE == 'run'
         run: |
