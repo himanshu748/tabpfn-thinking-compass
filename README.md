@@ -77,6 +77,21 @@ uv run python scripts/run_benchmark.py \
 uv run python scripts/summarize_results.py
 ```
 
+### Budget check before a Thinking run
+
+`--estimate-only` prints the current usage and a server quote for every dataset/mode without fitting anything (the quote sends only table shapes and consumes no quota). `--max-estimated-tokens` skips, rather than starts, any run quoted above the cap.
+
+```bash
+uv run python scripts/run_benchmark.py --datasets california-housing \
+  --modes micro mini medium --estimate-only
+
+# then run the largest effort that fits, on the same split and seed as the off row
+uv run python scripts/run_benchmark.py --datasets california-housing \
+  --modes medium --thinking-timeout-s 1200 --max-estimated-tokens 1500000
+```
+
+Thinking is priced as `thinking_fit` plus `thinking_predict`. The original runs passed the test table to the `thinking_fit` quote, which the client rejects, so the two Thinking rows in `results/benchmark.jsonl` have `estimated_cost: null`. Their `actual_cost_delta` values are real usage readings; the quote path is fixed for new runs.
+
 Outputs:
 
 - `results/benchmark.jsonl` — raw run records,
@@ -90,7 +105,8 @@ Outputs:
 - Thinking was not a free accuracy upgrade. Adult got slightly worse on balanced accuracy.
 - Medium Thinking can dominate both runtime and token budget; covertype consumed over 1M measured tokens.
 - The benchmark uses one seed. The direction is clear, but small lifts should not be treated as exact constants.
-- Regression Thinking is untested here because the classification runs already showed a large fixed fit cost.
+- Regression Thinking is still untested here. The California Housing Thinking row has not been run yet, so the rule's "keep it off for regression" part is a default, not a measured result.
+- The two existing Thinking rows have no pre-run quote (see the budget check note above); only their measured usage deltas are available.
 - The rule is a deployment heuristic, not a substitute for validating on your own data.
 
 ## Development
