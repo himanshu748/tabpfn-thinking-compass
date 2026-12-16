@@ -1,0 +1,2 @@
+dataset,mode,seed,raw_actual_cost_delta,adjusted_cost,how
+california-housing,micro,0,732522,142768,"raw window also contained the tabpfn4-scale-atlas month job (12000 + 35900 + 541854 = 589754 tokens, each equal to its quote); 732522 - 589754 = 142768. Derived from usage readings, not an isolated measurement."

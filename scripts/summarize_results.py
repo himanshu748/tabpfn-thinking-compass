@@ -25,12 +25,46 @@ def load() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def apply_cost_adjustments(df: pd.DataFrame, path: Path) -> pd.DataFrame:
+    """Add a comparison cost column without touching the raw usage delta.
+
+    `results/cost_adjustments.csv` documents runs whose usage window overlapped
+    another job on the same account. Raw deltas stay in `actual_cost_delta`.
+    """
+    df = df.copy()
+    df["cost_for_comparison"] = df["actual_cost_delta"]
+    df["cost_note"] = ""
+    if not path.exists():
+        return df
+    adjustments = pd.read_csv(path)
+    for _, adj in adjustments.iterrows():
+        mask = (
+            (df["dataset"] == adj["dataset"])
+            & (df["mode"] == adj["mode"])
+            & (df["seed"] == adj["seed"])
+            & (df["actual_cost_delta"] == adj["raw_actual_cost_delta"])
+        )
+        df.loc[mask, "cost_for_comparison"] = adj["adjusted_cost"]
+        df.loc[mask, "cost_note"] = "adjusted, see results/cost_adjustments.csv"
+    return df
+
+
 def main() -> None:
-    df = load()
+    df = apply_cost_adjustments(load(), RESULTS / "cost_adjustments.csv")
     df.to_csv(RESULTS / "benchmark_summary.csv", index=False)
     cols = [
         c
-        for c in ["dataset", "mode", "accuracy", "balanced_accuracy", "roc_auc_ovr", "rmse", "total_seconds", "actual_cost_delta"]
+        for c in [
+            "dataset",
+            "mode",
+            "accuracy",
+            "balanced_accuracy",
+            "roc_auc_ovr",
+            "rmse",
+            "total_seconds",
+            "actual_cost_delta",
+            "cost_for_comparison",
+        ]
         if c in df.columns
     ]
     print(df[cols].to_string(index=False))
@@ -41,9 +75,13 @@ def main() -> None:
         part = part.sort_values("total_seconds")
         fig, ax = plt.subplots(figsize=(7, 4.2))
         ax.scatter(part["total_seconds"], part[metric], s=64)
-        for _, row in part.iterrows():
-            label = f"{row['mode']}\n{row['actual_cost_delta'] / 1000:.0f}k tokens"
-            ax.annotate(label, (row["total_seconds"], row[metric]), xytext=(7, 6), textcoords="offset points")
+        for i, (_, row) in enumerate(part.iterrows()):
+            label = f"{row['mode']}\n{row['cost_for_comparison'] / 1000:.0f}k tokens"
+            # alternate label offsets so near-identical points (e.g. micro vs mini) stay readable
+            offset = (7, 6) if i % 2 == 0 else (-80, 10)
+            ax.annotate(
+                label, (row["total_seconds"], row[metric]), xytext=offset, textcoords="offset points"
+            )
         ax.set_xscale("log")
         ax.set_xlabel("fit + predict seconds (log scale)")
         ax.set_ylabel(metric.replace("_", " "))
@@ -71,7 +109,7 @@ def main() -> None:
     ]
     fig, axes = plt.subplots(1, len(compared), figsize=(5 * len(compared), 3.8), squeeze=False)
     for ax, (dataset, part) in zip(axes[0], compared, strict=True):
-        part = part.set_index("mode").reindex(["off", "mini", "medium", "high"]).dropna(how="all")
+        part = part.set_index("mode").reindex(["off", "micro", "mini", "low", "medium", "high"]).dropna(how="all")
         colors = ["#6b7280" if m == "off" else "#2563eb" for m in part.index]
         ax.bar(part.index, part["lift"], color=colors)
         ax.axhline(0, color="#111827", linewidth=0.8)
