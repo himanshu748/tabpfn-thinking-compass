@@ -81,6 +81,10 @@ def split_dataset(
     return X_train, X_test, y_train, y_test
 
 
+class BudgetSkip(Exception):
+    """Raised before fitting when a run's quote is above --max-estimated-tokens."""
+
+
 def usage_now() -> float | None:
     try:
         response = ServiceClient.get_api_usage(os.environ["TABPFN_TOKEN"])
@@ -89,19 +93,44 @@ def usage_now() -> float | None:
         return None
 
 
-def estimate(X_train: pd.DataFrame, X_test: pd.DataFrame, thinking: bool, effort: str | None) -> float | None:
+def _quote(X_train: pd.DataFrame, X_test: pd.DataFrame | None, **kwargs: Any) -> float | None:
     try:
-        op = "thinking_fit" if thinking else "predict"
-        response = tabpfn_client.estimate_cost(
-            X_train,
-            X_test,
-            model_version="v4",
-            operation=op,
-            thinking_effort=effort if thinking else None,
-        )
+        response = tabpfn_client.estimate_cost(X_train, X_test, model_version="v4", **kwargs)
         return float(response.estimated_cost)
     except Exception:  # noqa: BLE001
         return None
+
+
+def estimate(X_train: pd.DataFrame, X_test: pd.DataFrame, thinking: bool, effort: str | None) -> float | None:
+    """Server quote for one fit+predict. Sends only table shapes and consumes no quota.
+
+    Thinking is priced as two operations: ``thinking_fit`` (which must not be given
+    X_test) plus ``thinking_predict``. Earlier runs passed X_test to ``thinking_fit``,
+    so the client rejected the call and those rows stored ``estimated_cost: null``.
+    """
+    if not thinking:
+        return _quote(X_train, X_test, operation="predict")
+    fit = _quote(X_train, None, operation="thinking_fit", thinking_effort=effort)
+    predict = _quote(X_train, X_test, operation="thinking_predict", thinking_effort=effort)
+    if fit is None:
+        return None
+    return fit + (predict or 0.0)
+
+
+def over_budget(estimated: float | None, cap: float | None) -> bool:
+    """True when a run's quote exceeds the per-run cap (an unknown quote counts as over)."""
+    if cap is None:
+        return False
+    return estimated is None or estimated > cap
+
+
+SIZES = {"covertype": (120_000, 8_000), "adult": (30_000, 5_000), "california-housing": (15_000, 5_000)}
+
+
+def prepare(dataset: str, seed: int):
+    X, y, task, meta = load_dataset(dataset)
+    X_train, X_test, y_train, y_test = split_dataset(X, y, task, *SIZES[dataset], seed=seed)
+    return X, task, meta, X_train, X_test, y_train, y_test
 
 
 def run_one(
@@ -109,10 +138,9 @@ def run_one(
     mode: str,
     seed: int,
     thinking_timeout_s: int,
+    max_estimated_tokens: float | None = None,
 ) -> dict[str, Any]:
-    X, y, task, meta = load_dataset(dataset)
-    caps = {"covertype": (120_000, 8_000), "adult": (30_000, 5_000), "california-housing": (15_000, 5_000)}
-    X_train, X_test, y_train, y_test = split_dataset(X, y, task, *caps[dataset], seed=seed)
+    X, task, meta, X_train, X_test, y_train, y_test = prepare(dataset, seed)
     thinking = mode != "off"
     effort = None if mode == "off" else mode
     metric_name = "accuracy" if task == "classification" else "rmse"
@@ -125,8 +153,10 @@ def run_one(
         thinking_timeout_s=min(thinking_timeout_s, 900) if effort == "mini" else thinking_timeout_s,
         random_state=seed,
     )
-    before = usage_now()
     estimated_cost = estimate(X_train, X_test, thinking, effort)
+    if over_budget(estimated_cost, max_estimated_tokens):
+        raise BudgetSkip(f"quote {estimated_cost} exceeds cap {max_estimated_tokens}")
+    before = usage_now()
     started = time.perf_counter()
     model.fit(X_train, y_train)
     fit_seconds = time.perf_counter() - started
@@ -177,11 +207,32 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--thinking-timeout-s", type=int, default=900)
     parser.add_argument("--out", default=str(RESULTS / "benchmark.jsonl"))
+    parser.add_argument(
+        "--estimate-only",
+        action="store_true",
+        help="print current usage and a server quote per dataset/mode, then exit without fitting",
+    )
+    parser.add_argument(
+        "--max-estimated-tokens",
+        type=float,
+        default=None,
+        help="skip (do not start) any run whose server quote exceeds this many tokens",
+    )
     args = parser.parse_args()
 
     if not os.environ.get("TABPFN_TOKEN"):
         raise SystemExit("TABPFN_TOKEN is required")
     tabpfn_client.set_access_token(os.environ["TABPFN_TOKEN"])
+
+    if args.estimate_only:
+        print(json.dumps({"current_usage": usage_now()}))
+        for dataset in args.datasets:
+            _, _, _, X_train, X_test, _, _ = prepare(dataset, args.seed)
+            for mode in args.modes:
+                thinking = mode != "off"
+                quote = estimate(X_train, X_test, thinking, None if not thinking else mode)
+                print(json.dumps({"dataset": dataset, "mode": mode, "estimated_cost": quote}))
+        return
 
     out = Path(args.out)
     done = set()
@@ -200,8 +251,13 @@ def main() -> None:
                     continue
                 print(f"running {dataset} {mode}", flush=True)
                 try:
-                    row = run_one(dataset, mode, args.seed, args.thinking_timeout_s)
+                    row = run_one(
+                        dataset, mode, args.seed, args.thinking_timeout_s, args.max_estimated_tokens
+                    )
                     row["status"] = "ok"
+                except BudgetSkip as exc:
+                    print(f"skip {dataset} {mode}: {exc}", flush=True)
+                    continue
                 except Exception as exc:  # noqa: BLE001
                     row = {
                         "dataset": dataset,
