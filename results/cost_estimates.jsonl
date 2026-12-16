@@ -1,0 +1,5 @@
+{"at": "2026-12-16T09:10:55+00:00", "request": "2026-12-16-california-thinking-estimate", "current_usage": 8162811.0}
+{"at": "2026-12-16T09:10:55+00:00", "request": "2026-12-16-california-thinking-estimate", "dataset": "california-housing", "mode": "off", "estimated_cost": 12000.0}
+{"at": "2026-12-16T09:10:55+00:00", "request": "2026-12-16-california-thinking-estimate", "dataset": "california-housing", "mode": "micro", "estimated_cost": 247200.0}
+{"at": "2026-12-16T09:10:55+00:00", "request": "2026-12-16-california-thinking-estimate", "dataset": "california-housing", "mode": "mini", "estimated_cost": 741600.0}
+{"at": "2026-12-16T09:10:55+00:00", "request": "2026-12-16-california-thinking-estimate", "dataset": "california-housing", "mode": "medium", "estimated_cost": 2966400.0}
