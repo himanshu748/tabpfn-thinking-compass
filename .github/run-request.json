@@ -1,0 +1,8 @@
+{
+  "id": "2026-12-16-california-thinking-estimate",
+  "mode": "estimate",
+  "datasets": "california-housing",
+  "modes": "off micro mini medium",
+  "thinking_timeout_s": 900,
+  "max_estimated_tokens": 0
+}
