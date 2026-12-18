@@ -75,13 +75,31 @@ def main() -> None:
         part = part.sort_values("total_seconds")
         fig, ax = plt.subplots(figsize=(7, 4.2))
         ax.scatter(part["total_seconds"], part[metric], s=64)
-        for i, (_, row) in enumerate(part.iterrows()):
-            label = f"{row['mode']}\n{row['cost_for_comparison'] / 1000:.0f}k tokens"
-            # alternate label offsets so near-identical points (e.g. micro vs mini) stay readable
-            offset = (7, 6) if i % 2 == 0 else (-80, 10)
+        # merge labels of points that sit on top of each other (same metric to 5 dp,
+        # within 15% runtime), e.g. micro / mini / medium on California Housing
+        groups: list[list[pd.Series]] = []
+        for _, row in part.iterrows():
+            for group in groups:
+                ref = group[0]
+                if round(ref[metric], 5) == round(row[metric], 5) and (
+                    abs(ref["total_seconds"] - row["total_seconds"]) <= 0.15 * ref["total_seconds"]
+                ):
+                    group.append(row)
+                    break
+            else:
+                groups.append([row])
+        for group in groups:
+            modes = " / ".join(str(r["mode"]) for r in group)
+            costs = " / ".join(f"{r['cost_for_comparison'] / 1000:.0f}k" for r in group)
+            anchor = group[-1]
             ax.annotate(
-                label, (row["total_seconds"], row[metric]), xytext=offset, textcoords="offset points"
+                f"{modes}\n{costs} tokens",
+                (anchor["total_seconds"], anchor[metric]),
+                xytext=(-10, 10) if len(group) > 1 else (9, -24),
+                textcoords="offset points",
+                ha="right" if len(group) > 1 else "left",
             )
+        ax.margins(x=0.15, y=0.15)
         ax.set_xscale("log")
         ax.set_xlabel("fit + predict seconds (log scale)")
         ax.set_ylabel(metric.replace("_", " "))
