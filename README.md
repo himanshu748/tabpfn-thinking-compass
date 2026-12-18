@@ -1,23 +1,26 @@
 # TabPFN Thinking Compass
 
-A small benchmark and decision rule for a practical question: when is TabPFN-4 Thinking worth its extra latency and token cost?
+[![CI](https://github.com/himanshu748/tabpfn-thinking-compass/actions/workflows/ci.yml/badge.svg)](https://github.com/himanshu748/tabpfn-thinking-compass/actions/workflows/ci.yml)
+
+Advent of TabPFN-4, Door 8 (TabPFN-4 Thinking). A small benchmark and decision rule for a practical question: when is TabPFN-4 Thinking worth its extra latency and token cost?
 
 **Video:** [When should TabPFN-4 think?](https://youtu.be/NM31QRHdWLg)
 
 ## Short answer
 
-Do not turn Thinking on by default. In this benchmark it helped only on the large, imbalanced multiclass problem, and even there the gain was small: **+0.0062 balanced accuracy** for **106x more wall time** and **23x more measured token cost**. On binary census classification it slightly hurt balanced accuracy while costing **47x more tokens**. On California Housing regression, micro and mini Thinking cut RMSE by only **0.34%** (0.36211 to 0.36087) for about **39x more wall time** and **12x more tokens**.
+Do not turn Thinking on by default. In this benchmark it helped only on the large, imbalanced multiclass problem, and even there the gain was small: **+0.0062 balanced accuracy** for **106x more wall time** and **23x more measured token cost**. On binary census classification it slightly hurt balanced accuracy while costing **47x more tokens**. On California Housing regression, micro, mini and medium Thinking all landed on the same model and cut RMSE by only **0.34%** (0.36211 to 0.36087) for about **40x more wall time** and **12x more tokens**. Paying for a higher effort level bought nothing there.
 
 The companion recommender therefore uses a conservative rule:
 
 ```text
 Use Thinking only for large multiclass or strongly imbalanced classification.
 Keep it off for small datasets, ordinary binary classification, and regression. On the one regression trial, the gain was real but tiny.
+If you do try it, start at the lowest effort level: on regression, micro matched medium.
 ```
 
 ## Results
 
-Hardware: CPU-only x86_64 Linux runner, no GPU. TabPFN-4 was accessed through `tabpfn-client` with `model_path="v4_default"`; Thinking runs used `thinking_effort="medium"` and a 1,200 second timeout.
+Hardware: CPU-only x86_64 Linux runner, no GPU. TabPFN-4 was accessed through `tabpfn-client` with `model_path="v4_default"`. Covertype and Adult Thinking runs used `thinking_effort="medium"` with a 1,200 second timeout; the California Housing runs used micro (300 s timeout), mini and medium (1,200 s timeout).
 
 | dataset | rows / columns | mode | balanced accuracy / RMSE | wall time | measured cost |
 |---|---:|---|---:|---:|---:|
@@ -28,13 +31,21 @@ Hardware: CPU-only x86_64 Linux runner, no GPU. TabPFN-4 was accessed through `t
 | California Housing | 15,000 / 8 | off | 0.36211 RMSE (R² 0.9014) | 5.2 s | 12,000 |
 | California Housing | 15,000 / 8 | micro Thinking | **0.36087 RMSE** (R² 0.9020) | 203.4 s | ~142,768 ‡ |
 | California Housing | 15,000 / 8 | mini Thinking | **0.36087 RMSE** (R² 0.9020) | 209.7 s | 144,210 |
-| California Housing | 15,000 / 8 | medium Thinking | not run | | quote 2,966,400 |
+| California Housing | 15,000 / 8 | medium Thinking | **0.36087 RMSE** (R² 0.9020) | 209.5 s | 151,742 |
 
-Micro and mini Thinking used the same split and seed as the off row and returned identical predictions to every printed digit, so on this dataset the cheaper effort level found the same pipeline. The mini row was added by a separate run on December 16; the micro row was run by the `tabpfn-run` GitHub Actions workflow the same day.
+All three effort levels used the same split and seed as the off row and converged on the same model: micro and mini match to every printed digit, and medium differs only in the seventh decimal (RMSE 0.3608739 vs 0.3608741). Each spent about 191 seconds in the Thinking fit regardless of effort. The mini row was added by a separate run on December 16; micro (December 16) and medium (December 18) were run by the `tabpfn-run` GitHub Actions workflow.
 
 ‡ The micro run's raw usage delta in `results/benchmark.jsonl` is 732,522, because a scale-benchmark job in another repo ran inside the same window. That job's three TabPFN calls each cost exactly their quotes (12,000 + 35,900 + 541,854 = 589,754), so the micro run itself cost about 732,522 − 589,754 = 142,768 tokens. The raw value is kept unchanged; the derivation lives in `results/cost_adjustments.csv` and the plots use the adjusted value.
 
-**Why medium was not run.** The rule for this comparison was to prefer medium if it fits. The server quoted medium at **2,966,400** tokens (`results/cost_estimates.jsonl`), while only **1,627,195** of the 5M daily tokens were left at that moment (`results/usage_log.jsonl`). Thinking quotes are upper bounds: micro was quoted at 247,200 and cost about 142,768, and mini was quoted at 741,600 and cost 144,210. So medium would probably cost far less than its quote, but the quote did not fit the day's budget and I did not force it.
+**Thinking quotes are loose upper bounds.** The server's pre-run quotes (`results/cost_estimates.jsonl`) versus what each run actually used:
+
+| effort | quote | measured | quote / measured |
+|---|---:|---:|---:|
+| micro | 247,200 | ~142,768 ‡ | 1.7x |
+| mini | 741,600 | 144,210 | 5.1x |
+| medium | 2,966,400 | 151,742 | 19.5x |
+
+That matters for budgeting. On December 16 medium did not fit the 1,627,195 tokens left that day by its quote, so it was queued instead of forced, and it ran after the next daily reset with nothing else on the account (usage went from 0 to 151,742, so this one is a clean measurement). Plain predictions, by contrast, cost exactly their quote in the companion scale benchmark.
 
 ![Thinking lift](docs/assets/thinking_lift.png)
 
@@ -100,7 +111,7 @@ uv run python scripts/run_benchmark.py --datasets california-housing \
 
 # then run the largest effort that fits, on the same split and seed as the off row
 uv run python scripts/run_benchmark.py --datasets california-housing \
-  --modes medium --thinking-timeout-s 1200 --max-estimated-tokens 1500000
+  --modes medium --thinking-timeout-s 1200 --max-estimated-tokens 3000000
 ```
 
 Thinking is priced as `thinking_fit` plus `thinking_predict`. The original runs passed the test table to the `thinking_fit` quote, which the client rejects, so the two Thinking rows in `results/benchmark.jsonl` have `estimated_cost: null`. Their `actual_cost_delta` values are real usage readings; the quote path is fixed for new runs.
@@ -118,7 +129,7 @@ Outputs:
 - Thinking was not a free accuracy upgrade. Adult got slightly worse on balanced accuracy.
 - Medium Thinking can dominate both runtime and token budget; covertype consumed over 1M measured tokens.
 - The benchmark uses one seed. The direction is clear, but small lifts should not be treated as exact constants.
-- Regression Thinking is measured on one dataset, one seed, at micro and mini effort only. The 0.34% RMSE gain is small enough that a second seed could erase it. Medium effort on regression is still untested.
+- Regression Thinking is measured on one dataset and one seed. The 0.34% RMSE gain is small enough that a second seed could erase it, and the three effort levels agreeing may be specific to an 8-feature numeric table.
 - The two existing Thinking rows have no pre-run quote (see the budget check note above); only their measured usage deltas are available.
 - The rule is a deployment heuristic, not a substitute for validating on your own data.
 

@@ -59,7 +59,7 @@ def recommend_thinking(profile: dict[str, Any]) -> tuple[bool, str]:
     if task != "classification":
         return False, (
             "regression Thinking cut RMSE by only 0.34% on California Housing "
-            "at about 12x the tokens; keep it off by default"
+            "at about 12x the tokens, and micro matched medium; keep it off by default"
         )
     if rows >= 100_000 and (classes > 2 or minority < 0.2):
         return True, "large multiclass or imbalanced data was where Thinking paid off"
