@@ -1,5 +1,7 @@
 # TabPFN Thinking Compass
 
+**[Test a thinking time limit](https://himanshu748.github.io/tabpfn-workshop/compass/#lab)** · Interactive replay using recorded results. No API key required.
+
 [![CI](https://github.com/himanshu748/tabpfn-thinking-compass/actions/workflows/ci.yml/badge.svg)](https://github.com/himanshu748/tabpfn-thinking-compass/actions/workflows/ci.yml)
 
 Advent of TabPFN-4, Door 8 (TabPFN-4 Thinking). A small benchmark and decision rule for a practical question: when is TabPFN-4 Thinking worth its extra latency and token cost?
