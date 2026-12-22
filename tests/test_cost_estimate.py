@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -47,3 +48,25 @@ def test_over_budget():
     assert bench.over_budget(1_000.0, 2_000.0) is False
     assert bench.over_budget(3_000.0, 2_000.0) is True
     assert bench.over_budget(None, 2_000.0) is True
+
+
+def test_labels_from_proba_uses_class_order():
+    proba = np.array([[0.9, 0.1], [0.2, 0.8], [0.4, 0.6]])
+    labels = bench.labels_from_proba(proba, np.array(["1", "2"]))
+    assert labels.tolist() == ["1", "2", "2"]
+
+
+def test_auc_score_binary_uses_positive_column():
+    y = pd.Series(["a", "b", "a", "b"])
+    proba = np.array([[0.9, 0.1], [0.3, 0.7], [0.6, 0.4], [0.2, 0.8]])
+    assert bench.auc_score(y, proba, np.array(["a", "b"])) == 1.0
+
+
+def test_auc_score_multiclass():
+    y = pd.Series([0, 1, 2])
+    proba = np.eye(3)
+    assert bench.auc_score(y, proba, np.array([0, 1, 2])) == 1.0
+
+
+def test_ozone_size_is_small():
+    assert bench.SIZES["ozone"] == (1_800, 700)

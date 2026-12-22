@@ -63,6 +63,13 @@ def load_dataset(name: str) -> tuple[pd.DataFrame, pd.Series, str, dict[str, Any
             "source": "sklearn California housing",
             "story": "median district home value",
         }
+    if name == "ozone":
+        bunch = fetch_openml(data_id=1487, as_frame=True)  # ozone-level-8hr
+        X, y = _clean_categories(bunch.data), bunch.target.astype(str)
+        return X, y, "classification", {
+            "source": "OpenML ozone-level-8hr (data_id 1487)",
+            "story": "ozone alert day from 72 weather readings, about 6% positives",
+        }
     raise ValueError(f"unknown dataset {name}")
 
 
@@ -124,7 +131,34 @@ def over_budget(estimated: float | None, cap: float | None) -> bool:
     return estimated is None or estimated > cap
 
 
-SIZES = {"covertype": (120_000, 8_000), "adult": (30_000, 5_000), "california-housing": (15_000, 5_000)}
+SIZES = {
+    "covertype": (120_000, 8_000),
+    "adult": (30_000, 5_000),
+    "california-housing": (15_000, 5_000),
+    # small, wide and imbalanced: tests the "keep it off for small data" and
+    # "use it for strongly imbalanced classification" halves of the rule at once
+    "ozone": (1_800, 700),
+}
+
+
+def labels_from_proba(proba: np.ndarray, classes: np.ndarray) -> np.ndarray:
+    """Hard labels from one predict_proba call, so a run is billed for one prediction.
+
+    Calling ``predict`` and then ``predict_proba`` sends two billed requests, and the
+    second one fell outside the measured usage window in the first runs.
+    """
+    return np.asarray(classes)[np.argmax(proba, axis=1)]
+
+
+def auc_score(y_true: pd.Series, proba: np.ndarray, classes: np.ndarray) -> float:
+    """ROC AUC for binary or multiclass output.
+
+    Binary scores must be the positive-class column: passing both columns made
+    sklearn raise, so the Adult rows stored NaN for ROC AUC.
+    """
+    if len(classes) == 2:
+        return float(roc_auc_score(np.asarray(y_true) == classes[1], proba[:, 1]))
+    return float(roc_auc_score(y_true, proba, multi_class="ovr", labels=classes))
 
 
 def prepare(dataset: str, seed: int):
@@ -161,7 +195,12 @@ def run_one(
     model.fit(X_train, y_train)
     fit_seconds = time.perf_counter() - started
     started = time.perf_counter()
-    pred = model.predict(X_test)
+    if task == "classification":
+        proba = np.asarray(model.predict_proba(X_test))
+        classes = np.asarray(getattr(model, "classes_", np.unique(y_train)))
+        pred = labels_from_proba(proba, classes)
+    else:
+        pred = model.predict(X_test)
     predict_seconds = time.perf_counter() - started
     after = usage_now()
 
@@ -170,9 +209,7 @@ def run_one(
         metrics["accuracy"] = float(accuracy_score(y_test, pred))
         metrics["balanced_accuracy"] = float(balanced_accuracy_score(y_test, pred))
         try:
-            proba = model.predict_proba(X_test)
-            classes = np.unique(y_train)
-            metrics["roc_auc_ovr"] = float(roc_auc_score(y_test, proba, multi_class="ovr", labels=classes))
+            metrics["roc_auc_ovr"] = auc_score(y_test, proba, classes)
         except Exception as exc:  # noqa: BLE001
             metrics["roc_auc_ovr"] = float("nan")
             meta["probability_warning"] = str(exc)
