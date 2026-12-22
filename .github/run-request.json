@@ -1,11 +1,9 @@
 {
-  "id": "2026-12-california-thinking-medium",
+  "id": "2026-12-22-ozone-thinking",
   "mode": "run",
-  "datasets": "california-housing",
-  "modes": "medium",
-  "thinking_timeout_s": 1200,
-  "max_estimated_tokens": 3000000,
-  "until_done": {"dataset": "california-housing", "mode": "medium"},
-  "after_url": "https://raw.githubusercontent.com/himanshu748/tabpfn4-scale-atlas/main/results/scale_month.jsonl",
-  "after_match": "\"model\": \"tabpfn4\", \"seed\": 0, \"train_rows\": 1736579"
+  "datasets": "ozone",
+  "modes": "off mini",
+  "thinking_timeout_s": 900,
+  "max_estimated_tokens": 800000,
+  "until_done": {"dataset": "ozone", "mode": "mini"}
 }
