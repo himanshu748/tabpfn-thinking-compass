@@ -7,3 +7,5 @@ california-housing,micro,rmse,0.0012375320586348049,203.373093609
 california-housing,medium,rmse,0.0012378078072195486,209.460039955
 covertype,off,balanced_accuracy,0.0,11.844562045000202
 covertype,medium,balanced_accuracy,0.0061928222955318635,1252.2646120090003
+ozone,off,balanced_accuracy,0.0,3.911223251000024
+ozone,mini,balanced_accuracy,0.011363636363636354,75.92838732299998
